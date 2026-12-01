@@ -174,13 +174,17 @@ During the lighting stage, a fullscreen diffuse-GI pass reconstructs the world p
 
 ### Glossy GI
 
-Glossy or specular GI is not implemented in the current graphics plugin. The DDGI pass samples diffuse irradiance and uses it for a Lambert-style indirect term; it does not provide a roughness-dependent reflection result.
+Glossy GI is currently in development.
 
 ## 7. Finishing the frame
 
 ### 7.1 Bloom
 
-The current `main` branch does not contain a bloom pass or bloom shader. The graphics plugin has no threshold extraction, blur pyramid, or bloom-composite stage, so bloom should not be described as part of Frostfall's current frame. A future implementation could be compared with the post-processing techniques used in the [Call of Duty: Advanced Warfare presentation](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/), but that would be future work rather than a description of the current code.
+Frostfall's local graphics code now includes an HDR bloom pass, although this work is not yet pushed to the public repository. Bloom runs after lighting and sky composition, before tone mapping. It is enabled through `BloomSettings` and is skipped for disabled bloom, non-positive intensity, or debug views other than the normal lit view.
+
+The implementation builds a six-level downsample pyramid. Each level is an `RGBA16F` render target at roughly half the previous level's width and height, down to a maximum of `1/64` resolution. The first reduction uses a Karis-style luminance-weighted average to reduce isolated bright fireflies while preserving the overall radiance of the image. This is not a separate hard threshold extraction pass: the weighting happens while the HDR scene is reduced.
+
+The pyramid is then reconstructed from coarse to fine with five upsample passes. Each pass applies a small nine-tap filter and alpha blending; the alpha channel carries the configurable scatter amount. The finest bloom level is sampled by the tone-mapping shader, which mixes it with the scene according to the clamped bloom intensity before applying the Uncharted 2 curve. Bloom therefore remains in HDR space and is combined before tone mapping, rather than being added as a display-space overlay. The approach is adapted from [bgfx's bloom example](https://github.com/bkaradzic/bgfx/tree/master/examples/38-bloom) and the [Call of Duty: Advanced Warfare post-processing presentation](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/).
 
 ### 7.2 Tone mapping
 
