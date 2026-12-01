@@ -1,0 +1,192 @@
+---
+title: 'Graphics: Behind the frames of Frostfall'
+date: 2026-11-30
+draft: false
+description: 'A frame-by-frame look at Frostfall engine rendering, from scene preparation and culling to lighting and tone mapping.'
+---
+
+> Frostfall is a custom engine written by me and released as open source: https://github.com/marcusnessemadland/frostfall. The code discussed in this post lives in the engine's graphics plugin.
+
+# 1. Scene setup
+
+The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. I also got runtime configuration using [imgui](https://github.com/ocornut/imgui). 
+
+![Placeholder scene setup image](/images/test.png)
+
+# 2. Preparation
+
+Before rendering begins, the renderer prepares the data needed at runtime. These steps keep the later visibility and rendering passes efficient.
+
+## 2.1 Beginning the frame
+
+Frostfall begins the frame by updating the graphics backend. Graphics APIs differ across platforms, and each API has its own resource model and shader-language details. Frostfall uses [bgfx](https://github.com/bkaradzic/bgfx) as its graphics API abstraction, Google's [shaderc](https://github.com/google/shaderc) for shader compilation, and [SDL](https://github.com/libsdl-org/SDL) for operating-system and window-system access. These low-level abstractions keep the engine portable while preserving control over the rendering work.
+
+## 2.2 Transforms and views
+
+At the start of each frame, the transform cache advances to a new frame number. This makes previously calculated world transforms invalid for the new frame while still allowing the same entity hierarchy to be resolved only once when it is needed. The renderer then finds the active camera, resolves its world transform through its parents, and builds the view matrix, projection matrix, inverse view-projection matrix, and six frustum planes. These camera values are shared by the later culling and rendering passes.
+
+## 2.3 LODs and batches
+
+The mesh renderer collects the visible mesh components and turns them into render items. For each item it stores the resolved model matrix, world-space bounds, mesh and material references, winding state, and the current LOD. When the mesh set or shadow configuration changes, it rebuilds the cached batches by grouping compatible sections, materials, render states, shadow variants, and mirrored winding variants. Static bounds can be kept between frames, while dynamic bounds are updated from the current transforms. The model matrices are also uploaded to a floating-point transform texture so that compatible instances can be drawn together.
+
+## 2.4 BVH and frustum culling
+
+The renderer keeps separate BVHs for static and dynamic mesh instances. A changed scene is rebuilt, while unchanged topology is usually refit from updated bounds; if refitting makes the tree too inefficient, it is rebuilt. The camera frustum first removes whole BVH branches, then the renderer performs finer per-mesh and per-section tests. Visible meshes choose an LOD from their projected screen size, with hysteresis to avoid rapidly switching between levels. Large scenes split visibility and draw-list preparation across up to three graphics worker threads, and the resulting draws are grouped into cached batches before submission. If mesh assets or scene instances changed, the ray-tracing scene buffer is repacked or incrementally updated with BVH data, inverse transforms, and instance descriptors.
+
+# 3. Rendering
+
+Modern rendering pipelines become complicated quickly. This section keeps the explanation focused on Frostfall's current frame path. The image below is a placeholder for a representative scene frame:
+
+![Placeholder scene frame](/images/test.png)
+
+## 3.1 Geometry (G-buffer generation)
+
+The renderer first writes the scene into G-buffers. Meshes are instanced where possible, and LODs are selected from their projected screen size relative to the camera. In framebuffer attachment order, depth sits between the normal and material attachments, so the names below describe the data more clearly than numeric labels alone.
+
+| G-buffer 0 `RGB` | G-buffer 0 `A` |
+| --- | --- |
+| ![Placeholder G-buffer 0 base color](/images/test.png) | ![Placeholder G-buffer 0 alpha](/images/test.png) |
+
+- `RGBA8_SRGB` - Base color is stored in the RGB channels. The alpha channel is currently set to `1.0`.
+
+| Normal buffer `RGB` | Normal buffer `A` |
+| --- | --- |
+| ![Placeholder normal buffer](/images/test.png) | ![Placeholder normal buffer alpha](/images/test.png) |
+
+- `RGBA8_UNORM` - The RGB channels contain the encoded world-space normal. The alpha channel is currently set to `1.0`.
+
+| Depth |
+| --- |
+| ![Placeholder depth buffer](/images/test.png) |
+
+- `D32F` or `D24` - The depth attachment uses `D32F` when supported by the graphics device and falls back to `D24` otherwise.
+
+| Material buffer `RGB` | Material buffer `A` |
+| --- | --- |
+| ![Placeholder material buffer](/images/test.png) | ![Placeholder material buffer alpha](/images/test.png) |
+
+- `RGBA8_UNORM` - Metallic is stored in R, roughness in G, and ambient occlusion in B. The alpha channel is currently set to `0.0`.
+
+| Emissive buffer `RGB` | Emissive buffer `A` |
+| --- | --- |
+| ![Placeholder emissive buffer](/images/test.png) | ![Placeholder emissive buffer alpha](/images/test.png) |
+
+- `RGBA16F` - Emissive color is stored in the RGB channels. The alpha channel is currently set to `0.0`.
+
+## 3.2 Shadow-map generation
+
+After the G-buffer stage, the renderer generates the shadow data needed by the lighting passes. Frostfall uses one cascaded shadow atlas for the directional light and cached or dynamic shadow maps for local lights. The shadow work is submitted before the lighting passes sample these textures.
+
+This is a useful place to compare Frostfall with [the RDR2 frame study](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2/), which also describes four-cascade directional shadows and local-light shadow arrays. The similarity is at the level of common real-time rendering techniques; the implementation and resource formats here are Frostfall-specific.
+
+### Directional light
+Global light entities include the sky light and the directional light, but only the directional light produces a shadow map. The sky light is captured separately and does not cast a conventional shadow or contribute to the current direct-lighting pass.
+
+The directional shadow system uses four cascades. The cascade split distances are calculated from the camera near and far planes using a configurable blend between linear and logarithmic spacing. The split ranges can overlap slightly so that shadows transition smoothly between cascades.
+
+For each cascade, the renderer builds a stable light-space projection from the camera frustum. The projected center is snapped to shadow texels to reduce shimmering as the camera moves. Receiver bounds from the visible scene are combined with the scene caster bounds so the cascade contains the objects that can contribute shadows without wasting depth range on unrelated geometry.
+
+![Placeholder directional shadow atlas](/images/test.png)
+
+- Directional shadow atlas: `D32F`
+
+All four cascades are rendered into one atlas. With the default `1024` resolution, the atlas is `4096x1024`, with one `1024x1024` tile per cascade. The mesh BVHs and cascade frusta are used to cull shadow casters, and the depth pass supports both regular and alpha-masked materials. Static and dynamic meshes can both contribute to the directional shadow map.
+
+### Local lights
+
+Local lights include point lights, spot lights, and rectangular lights. Rectangular lights do cast shadows in this renderer, but their shadow visibility is sampled from the rectangle's center and they use the point-style six-face shadow representation.
+
+Local shadows are rendered into a shared `D16` depth atlas and then copied into shader-readable shadow arrays. Point and rectangular lights use six views—one for each cubemap face—while spot lights use one perspective view. The atlas is arranged into a grid whose number of tiles is calculated from the configured point/rect and spot-light capacities. The combined point/rect capacity and spot capacity are limited to thirty local shadow entries.
+
+The copied results are stored in four resources: a point-light cubemap array, a spot-light 2D texture array, and matching arrays for cached static shadows. These resources use `R32F` values, while the temporary rasterization atlas uses `D16`. The shadow resolution is configurable, clamped to the device limits, and defaults to `512` in the local-shadow settings.
+
+Static shadow casters are cached per light. A cached entry is invalidated when the light moves or changes type, when the local-shadow settings change, or when a changed mesh overlaps the light's range. Only invalidated static casters are rendered again. This avoids redrawing unchanged geometry into every local shadow map.
+
+Dynamic casters are rendered every frame when a visible shadow-casting light needs them. If a light has a valid static cache, only dynamic casters are gathered; otherwise the pass gathers all relevant casters. The same BVH and frustum-culling path used for the main geometry pass is reused for each point-light face or spot-light projection.
+
+After rasterization, a compute pass copies each atlas tile into the appropriate point or spot shadow-array slice. The local-light shader then samples both the current dynamic arrays and the cached static arrays, combining them according to the light's shadow state.
+
+![Placeholder local shadow atlas](/images/test.png)
+
+The placeholder above represents the local-shadow atlas and its copied array data. Unlike a spotlight, a point or rectangular light covers all directions through its six cubemap faces. The atlas itself is only an intermediate depth target; the lighting pass samples the copied array textures.
+
+## 4. Lighting 
+
+### 4.1 Directional and emissive lighting
+
+The lighting pass reads the G-buffer and reconstructs the scene one pixel at a time. The normal, base color, material parameters, emissive color, and depth textures are bound to a fullscreen triangle. Depth is converted back into a world-space position using the inverse view-projection matrix, so the lighting pass does not need to redraw the scene geometry.
+
+The first fullscreen draw adds the emissive term to the HDR scene color. Emissive material is independent of the scene lights: it represents light emitted by a surface, rather than light reflected from a light source.
+
+The direct-lighting pass currently evaluates the directional and local lights; the sky light is not added here. Sky-light captures are prepared for future diffuse probes and ray visibility, so they do not yet illuminate the scene directly.
+
+The renderer then evaluates each visible directional light with additive blending. Frostfall uses a compact metallic-roughness [PBR](https://learnopengl.com/PBR/Theory) model. PBR describes material response through parameters such as base color, metallic, and roughness instead of storing a finished lighting result in the material.
+
+The [BRDF](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission) describes how incoming light is reflected toward the camera. Frostfall combines Lambert diffuse for non-metals with a microfacet specular term: roughness broadens the highlight, while metallic shifts the response from dielectric toward colored metal. The shader uses GGX-style distribution, geometry, and Schlick-style Fresnel terms, following the techniques discussed in the [Disney BRDF notes](https://disney-animation.s3.amazonaws.com/library/s2012_pbs_disney_brdf_notes_v2.pdf) and [Epic's PBR notes](https://blog.selfshadow.com/publications/s2013-shading-course/karis/s2013_pbs_epic_notes_v2.pdf).
+
+Directional shadow visibility is evaluated from the reconstructed position and normal. The shadow atlas, cascade splits, bias values, and filtering settings are supplied to the shader, so a shadowed pixel receives less of the directional light while emissive light remains unaffected.
+
+![Placeholder global lighting result](/images/test.png)
+
+### 4.2 Local lighting
+
+Local lights are collected from point, spot, and rectangular light entities before the rendering passes begin. Each light is rejected if it is invalid or outside the camera frustum. During lighting, its world-space range is projected to a screen-space rectangle and used as a scissor region. This keeps the fullscreen triangle from running over pixels that cannot be affected by the light.
+
+The local-light shader reconstructs the same position, normal, base color, metallic, and roughness data from the G-buffer. Its distance attenuation is inverse-square-style where applicable, with an additional range fade. Spot lights add a smooth cone falloff between their inner and outer angles, while rectangular lights integrate sixteen stratified samples across the emitting rectangle for an area-light response instead of treating the source as a point light.
+
+Local lighting is accumulated with additive blending. The shader also performs filtered shadow comparisons against the dynamic and cached shadow arrays. The shadow lookup uses the light type to choose either a spot-light 2D-array slice or a point/rectangular-light cubemap-array slice, then applies the configured depth and normal bias.
+
+![Placeholder local lighting result](/images/test.png)
+
+## 5. Sky and atmosphere
+
+### 5.1 Capture environment map
+
+Visible sky-light entities can capture the current sky into an HDR cubemap using a compute shader. The shader launches work for all six cubemap faces and evaluates the atmosphere in each face direction, storing the result in an `RGBA16F` texture cube. Static sky lights capture once; dynamic sky lights capture again each frame, and changing the requested resolution recreates the cubemap.
+
+The capture is deliberately limited at the moment: it contains the atmospheric sky, not a full scene render with geometry and local lights. Sky-light color and intensity are reserved for the future diffuse-probe and ray-visibility systems, so this environment cubemap is currently prepared data rather than a direct contribution to the lighting pass.
+
+![Placeholder sky-light capture](/images/test.png)
+
+### 5.2 Drawing sky atmosphere
+
+Frostfall's atmosphere implementation is adapted from Sébastien Hillaire's [A Scalable and Production Ready Sky and Atmosphere Rendering Technique](https://doi.org/10.1111/cgf.14050). The approach precomputes small lookup textures rather than tracing a long atmospheric ray for every final pixel.
+
+When the atmosphere parameters change, compute passes rebuild the transmittance and multiple-scattering lookup tables. Transmittance describes how much light survives a path through the atmosphere; multiple scattering approximates light that has scattered more than once. The sky-view lookup is recomputed every frame because the camera position and sun direction can change.
+
+The final atmosphere pass draws a fullscreen triangle into the HDR lighting target. It reconstructs a view direction from the inverse view-projection matrix and evaluates the atmosphere from the sky-view data. It uses an equal-depth test, so the background is written behind the geometry already placed in the G-buffer without overwriting the scene depth.
+
+![Placeholder atmosphere result](/images/test.png)
+
+## 6 Global Illumination
+
+Global illumination in frostfall is based upon [NVIDIA DDGI](https://gdcvault.com/play/1026182/). It allows us to scale really nice both up and down, allthough Im using software raytracing to stay cross-platform friendly. Future plans will enable hardware raytracing for performance improvement on RTX graphics cards.
+
+### Diffuse GI
+
+TODO:
+
+### Glossy GI
+
+Still in development.
+
+## 6. Finishing the frame
+
+### 6.1 Tone mapping
+
+The scene has been accumulated in an HDR `RGBA16F` target, so it cannot be copied directly to a normal display. Tone mapping compresses the wide range of scene luminance into the displayable range while trying to preserve useful contrast in shadows, mid-tones, and highlights.
+
+Frostfall currently uses John Hable's [Uncharted 2 filmic tone-mapping operator](https://filmicworlds.com/blog/filmic-tonemapping-operators/). The curve has a toe for dark values, a mostly linear mid-range, and a shoulder that rolls bright values toward white instead of hard-clipping them. The shader applies the camera exposure first, evaluates the curve in linear space, and normalizes it against a white point of `11.2`.
+
+After tone mapping, Frostfall optionally adds a small display-space dither to reduce visible banding in low-precision output. The result is clamped and passed through the project's accurate transfer functions before the sRGB swap-chain encoding.
+
+![Placeholder tone-mapped result](/images/test.png)
+
+### 6.2 Presenting the frame
+
+Finally, Frostfall submits the frame and synchronizes with the rendering thread.
+
+The frame is not presented by each individual draw call. The systems first record view state, resource bindings, dispatches, and draw submissions through bgfx. At the end of the ECS frame, `bgfx::frame()` submits the encoded work and synchronizes the API thread with bgfx's rendering thread. This separation lets the engine describe the frame from the engine's main thread while bgfx handles backend-specific command processing. The [bgfx internals documentation](https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst) describes the submit-buffer and render-buffer model behind this handoff.
+
+
+> Diffuse and glossy GI is future work for Frostfall. A planned implementation is based on the DDGI approach described in this [NVIDIA presentation](https://gdcvault.com/play/1026182/).

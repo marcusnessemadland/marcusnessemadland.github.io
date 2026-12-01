@@ -1,0 +1,15 @@
+baseURL = 'https://marcusnessemadland.github.io/'
+locale = 'en-US'
+title = 'Marcus Nesse Madland'
+enableRobotsTXT = true
+disableKinds = ['taxonomy', 'term']
+
+[params]
+  description = 'A small personal site about game engines, graphics, and writing.'
+
+[markup.goldmark.renderer]
+  unsafe = true
+
+[outputs]
+  home = ['HTML', 'RSS']
+
