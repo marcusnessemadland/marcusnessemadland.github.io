@@ -9,7 +9,7 @@ description: 'A frame-by-frame look at Frostfall engine rendering, from scene pr
 
 # 1. Scene setup
 
-The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. I also got runtime configuration using [imgui](https://github.com/ocornut/imgui). 
+The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example application also exposes runtime graphics settings through [Dear ImGui](https://github.com/ocornut/imgui).
 
 ![Placeholder scene setup image](/images/test.png)
 
@@ -118,7 +118,7 @@ The lighting pass reads the G-buffer and reconstructs the scene one pixel at a t
 
 The first fullscreen draw adds the emissive term to the HDR scene color. Emissive material is independent of the scene lights: it represents light emitted by a surface, rather than light reflected from a light source.
 
-The direct-lighting pass currently evaluates the directional and local lights; the sky light is not added here. Sky-light captures are prepared for future diffuse probes and ray visibility, so they do not yet illuminate the scene directly.
+The direct-lighting pass currently evaluates the directional and local lights; the sky light is not added here. A valid sky-light capture can, however, feed the diffuse-GI trace as an environment source. The capture still does not illuminate the scene as a separate direct-light pass.
 
 The renderer then evaluates each visible directional light with additive blending. Frostfall uses a compact metallic-roughness [PBR](https://learnopengl.com/PBR/Theory) model. PBR describes material response through parameters such as base color, metallic, and roughness instead of storing a finished lighting result in the material.
 
@@ -144,7 +144,7 @@ Local lighting is accumulated with additive blending. The shader also performs f
 
 Visible sky-light entities can capture the current sky into an HDR cubemap using a compute shader. The shader launches work for all six cubemap faces and evaluates the atmosphere in each face direction, storing the result in an `RGBA16F` texture cube. Static sky lights capture once; dynamic sky lights capture again each frame, and changing the requested resolution recreates the cubemap.
 
-The capture is deliberately limited at the moment: it contains the atmospheric sky, not a full scene render with geometry and local lights. Sky-light color and intensity are reserved for the future diffuse-probe and ray-visibility systems, so this environment cubemap is currently prepared data rather than a direct contribution to the lighting pass.
+The capture is deliberately limited at the moment: it contains the atmospheric sky, not a full scene render with geometry and local lights. Sky-light color and intensity are passed to the diffuse-GI system when a valid capture is available. The environment cubemap is still not a direct contribution to the ordinary lighting pass: diffuse GI samples it while tracing probe rays.
 
 ![Placeholder sky-light capture](/images/test.png)
 
@@ -160,19 +160,29 @@ The final atmosphere pass draws a fullscreen triangle into the HDR lighting targ
 
 ## 6 Global Illumination
 
-Global illumination in frostfall is based upon [NVIDIA DDGI](https://gdcvault.com/play/1026182/). It allows us to scale really nice both up and down, allthough Im using software raytracing to stay cross-platform friendly. Future plans will enable hardware raytracing for performance improvement on RTX graphics cards.
+Frostfall's current global-illumination implementation is a diffuse form of [NVIDIA DDGI](https://gdcvault.com/play/1026182/). It uses a cascaded probe volume and compute passes, while the ray queries themselves use Frostfall's software BVH path. The implementation is designed to scale through authored probe counts, cascade count, probe spacing, ray count, and maximum ray distance. Hardware ray tracing is not used by this implementation.
 
 ### Diffuse GI
 
-TODO:
+Diffuse GI is controlled by the `diffuseGi` graphics setting. When it is enabled and the software ray-scene resource is ready, Frostfall updates a cascaded 3D probe lattice around the camera. The number of cascades is clamped to one through four. Each cascade has its own origin and spacing; the next cascade expands by a configurable scale, so the probe volume covers more distance without putting every probe at the same resolution.
+
+Each probe traces a configurable number of rays, rounded to groups of 64. The compute trace pass reads the packed software ray-scene buffer, which contains scene BVHs, mesh geometry, transforms, and material data. It evaluates direct lighting from visible directional and local lights, and it can also sample the diffuse environment from a captured sky light. The resulting ray radiance and hit distance are written to a ray-data texture.
+
+The remaining compute passes relocate probes away from invalid geometry, then blend the ray results into double-buffered irradiance and distance-moment atlases. Irradiance is stored in octahedral tiles with borders; distance moments provide the visibility estimate used when sampling a probe. History is blended in probe space, while all probes still trace rays each frame, so this is not temporal anti-aliasing.
+
+During the lighting stage, a fullscreen diffuse-GI pass reconstructs the world position, normal, albedo, metallic value, and ambient-occlusion value from the G-buffer. It interpolates the cascaded probe data with normal and view bias, visibility weighting, and cascade blending, then adds the resulting indirect diffuse term to the HDR lighting target. The `giIndirectOnly` setting can restrict the pass to indirect lighting for inspection.
 
 ### Glossy GI
 
-Still in development.
+Glossy or specular GI is not implemented in the current graphics plugin. The DDGI pass samples diffuse irradiance and uses it for a Lambert-style indirect term; it does not provide a roughness-dependent reflection result.
 
-## 6. Finishing the frame
+## 7. Finishing the frame
 
-### 6.1 Tone mapping
+### 7.1 Bloom
+
+The current `main` branch does not contain a bloom pass or bloom shader. The graphics plugin has no threshold extraction, blur pyramid, or bloom-composite stage, so bloom should not be described as part of Frostfall's current frame. A future implementation could be compared with the post-processing techniques used in the [Call of Duty: Advanced Warfare presentation](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/), but that would be future work rather than a description of the current code.
+
+### 7.2 Tone mapping
 
 The scene has been accumulated in an HDR `RGBA16F` target, so it cannot be copied directly to a normal display. Tone mapping compresses the wide range of scene luminance into the displayable range while trying to preserve useful contrast in shadows, mid-tones, and highlights.
 
@@ -182,11 +192,8 @@ After tone mapping, Frostfall optionally adds a small display-space dither to re
 
 ![Placeholder tone-mapped result](/images/test.png)
 
-### 6.2 Presenting the frame
+### 7.3 Presenting the frame
 
 Finally, Frostfall submits the frame and synchronizes with the rendering thread.
 
 The frame is not presented by each individual draw call. The systems first record view state, resource bindings, dispatches, and draw submissions through bgfx. At the end of the ECS frame, `bgfx::frame()` submits the encoded work and synchronizes the API thread with bgfx's rendering thread. This separation lets the engine describe the frame from the engine's main thread while bgfx handles backend-specific command processing. The [bgfx internals documentation](https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst) describes the submit-buffer and render-buffer model behind this handoff.
-
-
-> Diffuse and glossy GI is future work for Frostfall. A planned implementation is based on the DDGI approach described in this [NVIDIA presentation](https://gdcvault.com/play/1026182/).
