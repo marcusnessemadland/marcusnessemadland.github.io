@@ -11,7 +11,9 @@ description: 'A frame-by-frame look at Frostfall engine rendering, from scene pr
 
 The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example application also exposes runtime graphics settings through [Dear ImGui](https://github.com/ocornut/imgui).
 
-![Rendered courtyard scene from Frostfall](/images/final.png)
+| Scene overview | Vertex budget | Light view | Light budget |
+| --- | --- | --- | --- |
+| ![Frostfall editor scene overview](/images/editor.png) | ![Frostfall vertex-budget editor view](/images/editor-vertex-budget.png) | ![Frostfall editor light view](/images/editor-light.png) | ![Frostfall light-budget editor view](/images/editor-light-budget.png) |
 
 # 2. Preparation
 
@@ -43,31 +45,39 @@ Modern rendering pipelines become complicated quickly. This section keeps the ex
 
 The renderer first writes the scene into G-buffers. Meshes are instanced where possible, and LODs are selected from their projected screen size relative to the camera. In framebuffer attachment order, depth sits between the normal and material attachments, so the names below describe the data more clearly than numeric labels alone.
 
-| Base color `RGB` | Base color `A` |
+| G-buffer 0 `RGB` | G-buffer 0 `A` |
 | --- | --- |
 | ![Base-color G-buffer capture](/images/albedo.png) | Constant `1.0` |
 
 - `RGBA8_SRGB` - Base color is stored in the RGB channels. The alpha channel is currently set to `1.0`.
 
-| Normal buffer `RGB` | Normal buffer `A` |
+| G-buffer 1 `RGB` | G-buffer 1 `A` |
 | --- | --- |
 | ![Encoded normal-buffer capture](/images/normal.png) | Constant `1.0` |
 
 - `RGBA8_UNORM` - The RGB channels contain the encoded world-space normal. The alpha channel is currently set to `1.0`.
 
-| Depth |
+| G-buffer 2 `Depth` |
 | --- |
 | ![Depth-buffer capture](/images/depth.png) |
 
 - `D32F` or `D24` - The depth attachment uses `D32F` when supported by the graphics device and falls back to `D24` otherwise.
 
-| Metallic `R` | Roughness `G` | Ambient occlusion `B` |
-| --- | --- | --- |
-| ![Metallic-buffer capture](/images/metallic.png) | ![Roughness-buffer capture](/images/roughness.png) | ![Ambient-occlusion buffer capture](/images/ao.png) |
+| G-buffer 3 `RGB` | G-buffer 3 `A` |
+| --- | --- |
+| ![Material-buffer capture](/images/roughness.png) | Constant `0.0` |
 
 - `RGBA8_UNORM` - Metallic is stored in R, roughness in G, and ambient occlusion in B. The alpha channel is currently set to `0.0`.
 
-No separate emissive RenderDoc export is included in this set, so the buffer is described from the shader contract rather than illustrated with an unrelated image.
+| G-buffer 4 `RGB` | G-buffer 4 `A` |
+| --- | --- |
+| ![Missing emissive-buffer export placeholder](/images/missing-image.jpg) | Constant `0.0` |
+
+The bright placeholder marks the one capture still missing from this set: export the emissive buffer to replace it. The material buffer's channels are unpacked below from the same target:
+
+| Metallic `R` | Roughness `G` | Ambient occlusion `B` |
+| --- | --- | --- |
+| ![Metallic-buffer capture](/images/metallic.png) | ![Roughness-buffer capture](/images/roughness.png) | ![Ambient-occlusion buffer capture](/images/ao.png) |
 
 - `RGBA16F` - Emissive color is stored in the RGB channels. The alpha channel is currently set to `0.0`.
 
@@ -150,13 +160,9 @@ The capture is deliberately limited at the moment: it contains the atmospheric s
 
 The RenderDoc export also includes the six cubemap faces used by the capture:
 
-| +X | -X | +Y |
-| --- | --- | --- |
-| ![Positive X sky cubemap face](/images/sky_capture_x+.png) | ![Negative X sky cubemap face](/images/sky_capture_x-.png) | ![Positive Y sky cubemap face](/images/sky_capture_y+.png) |
-
-| -Y | +Z | -Z |
-| --- | --- | --- |
-| ![Negative Y sky cubemap face](/images/sky_capture_y-.png) | ![Positive Z sky cubemap face](/images/sky_capture_z+.png) | ![Negative Z sky cubemap face](/images/sky_capture_z-.png) |
+| +X | -X | +Y | -Y | +Z | -Z |
+| --- | --- | --- | --- | --- | --- |
+| ![Positive X sky cubemap face](/images/sky_capture_x+.png) | ![Negative X sky cubemap face](/images/sky_capture_x-.png) | ![Positive Y sky cubemap face](/images/sky_capture_y+.png) | ![Negative Y sky cubemap face](/images/sky_capture_y-.png) | ![Positive Z sky cubemap face](/images/sky_capture_z+.png) | ![Negative Z sky cubemap face](/images/sky_capture_z-.png) |
 
 ### 5.2 Drawing sky atmosphere
 
