@@ -11,7 +11,7 @@ description: 'A frame-by-frame look at Frostfall engine rendering, from scene pr
 
 The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example application also exposes runtime graphics settings through [Dear ImGui](https://github.com/ocornut/imgui).
 
-![Placeholder scene setup image](/images/test.png)
+![Rendered courtyard scene from Frostfall](/images/final.png)
 
 # 2. Preparation
 
@@ -35,41 +35,39 @@ The renderer keeps separate BVHs for static and dynamic mesh instances. A change
 
 # 3. Rendering
 
-Modern rendering pipelines become complicated quickly. This section keeps the explanation focused on Frostfall's current frame path. The image below is a placeholder for a representative scene frame:
+Modern rendering pipelines become complicated quickly. This section keeps the explanation focused on Frostfall's current frame path. The image below is a representative RenderDoc capture from the courtyard scene:
 
-![Placeholder scene frame](/images/test.png)
+![Final rendered courtyard frame](/images/final.png)
 
 ## 3.1 Geometry (G-buffer generation)
 
 The renderer first writes the scene into G-buffers. Meshes are instanced where possible, and LODs are selected from their projected screen size relative to the camera. In framebuffer attachment order, depth sits between the normal and material attachments, so the names below describe the data more clearly than numeric labels alone.
 
-| G-buffer 0 `RGB` | G-buffer 0 `A` |
+| Base color `RGB` | Base color `A` |
 | --- | --- |
-| ![Placeholder G-buffer 0 base color](/images/test.png) | ![Placeholder G-buffer 0 alpha](/images/test.png) |
+| ![Base-color G-buffer capture](/images/albedo.png) | Constant `1.0` |
 
 - `RGBA8_SRGB` - Base color is stored in the RGB channels. The alpha channel is currently set to `1.0`.
 
 | Normal buffer `RGB` | Normal buffer `A` |
 | --- | --- |
-| ![Placeholder normal buffer](/images/test.png) | ![Placeholder normal buffer alpha](/images/test.png) |
+| ![Encoded normal-buffer capture](/images/normal.png) | Constant `1.0` |
 
 - `RGBA8_UNORM` - The RGB channels contain the encoded world-space normal. The alpha channel is currently set to `1.0`.
 
 | Depth |
 | --- |
-| ![Placeholder depth buffer](/images/test.png) |
+| ![Depth-buffer capture](/images/depth.png) |
 
 - `D32F` or `D24` - The depth attachment uses `D32F` when supported by the graphics device and falls back to `D24` otherwise.
 
-| Material buffer `RGB` | Material buffer `A` |
-| --- | --- |
-| ![Placeholder material buffer](/images/test.png) | ![Placeholder material buffer alpha](/images/test.png) |
+| Metallic `R` | Roughness `G` | Ambient occlusion `B` |
+| --- | --- | --- |
+| ![Metallic-buffer capture](/images/metallic.png) | ![Roughness-buffer capture](/images/roughness.png) | ![Ambient-occlusion buffer capture](/images/ao.png) |
 
 - `RGBA8_UNORM` - Metallic is stored in R, roughness in G, and ambient occlusion in B. The alpha channel is currently set to `0.0`.
 
-| Emissive buffer `RGB` | Emissive buffer `A` |
-| --- | --- |
-| ![Placeholder emissive buffer](/images/test.png) | ![Placeholder emissive buffer alpha](/images/test.png) |
+No separate emissive RenderDoc export is included in this set, so the buffer is described from the shader contract rather than illustrated with an unrelated image.
 
 - `RGBA16F` - Emissive color is stored in the RGB channels. The alpha channel is currently set to `0.0`.
 
@@ -86,7 +84,7 @@ The directional shadow system uses four cascades. The cascade split distances ar
 
 For each cascade, the renderer builds a stable light-space projection from the camera frustum. The projected center is snapped to shadow texels to reduce shimmering as the camera moves. Receiver bounds from the visible scene are combined with the scene caster bounds so the cascade contains the objects that can contribute shadows without wasting depth range on unrelated geometry.
 
-![Placeholder directional shadow atlas](/images/test.png)
+![Directional shadow atlas capture](/images/directional-shadowmap.png)
 
 - Directional shadow atlas: `D32F`
 
@@ -106,9 +104,7 @@ Dynamic casters are rendered every frame when a visible shadow-casting light nee
 
 After rasterization, a compute pass copies each atlas tile into the appropriate point or spot shadow-array slice. The local-light shader then samples both the current dynamic arrays and the cached static arrays, combining them according to the light's shadow state.
 
-![Placeholder local shadow atlas](/images/test.png)
-
-The placeholder above represents the local-shadow atlas and its copied array data. Unlike a spotlight, a point or rectangular light covers all directions through its six cubemap faces. The atlas itself is only an intermediate depth target; the lighting pass samples the copied array textures.
+The local-shadow atlas is not included in the exported captures. Unlike a spotlight, a point or rectangular light covers all directions through its six cubemap faces. The atlas itself is only an intermediate depth target; the lighting pass samples the copied array textures.
 
 ## 4. Lighting 
 
@@ -126,7 +122,9 @@ The [BRDF](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Tr
 
 Directional shadow visibility is evaluated from the reconstructed position and normal. The shadow atlas, cascade splits, bias values, and filtering settings are supplied to the shader, so a shadowed pixel receives less of the directional light while emissive light remains unaffected.
 
-![Placeholder global lighting result](/images/test.png)
+![Direct diffuse lighting capture](/images/light-diffuse.png)
+
+![Lighting composition capture](/images/combine-light.png)
 
 ### 4.2 Local lighting
 
@@ -136,7 +134,9 @@ The local-light shader reconstructs the same position, normal, base color, metal
 
 Local lighting is accumulated with additive blending. The shader also performs filtered shadow comparisons against the dynamic and cached shadow arrays. The shadow lookup uses the light type to choose either a spot-light 2D-array slice or a point/rectangular-light cubemap-array slice, then applies the configured depth and normal bias.
 
-![Placeholder local lighting result](/images/test.png)
+| Diffuse | Specular |
+| --- | --- |
+| ![Diffuse lighting capture](/images/light-diffuse.png) | ![Specular lighting capture](/images/light-specular.png) |
 
 ## 5. Sky and atmosphere
 
@@ -146,7 +146,17 @@ Visible sky-light entities can capture the current sky into an HDR cubemap using
 
 The capture is deliberately limited at the moment: it contains the atmospheric sky, not a full scene render with geometry and local lights. Sky-light color and intensity are passed to the diffuse-GI system when a valid capture is available. The environment cubemap is still not a direct contribution to the ordinary lighting pass: diffuse GI samples it while tracing probe rays.
 
-![Placeholder sky-light capture](/images/test.png)
+![Sky-light capture](/images/sky.png)
+
+The RenderDoc export also includes the six cubemap faces used by the capture:
+
+| +X | -X | +Y |
+| --- | --- | --- |
+| ![Positive X sky cubemap face](/images/sky_capture_x+.png) | ![Negative X sky cubemap face](/images/sky_capture_x-.png) | ![Positive Y sky cubemap face](/images/sky_capture_y+.png) |
+
+| -Y | +Z | -Z |
+| --- | --- | --- |
+| ![Negative Y sky cubemap face](/images/sky_capture_y-.png) | ![Positive Z sky cubemap face](/images/sky_capture_z+.png) | ![Negative Z sky cubemap face](/images/sky_capture_z-.png) |
 
 ### 5.2 Drawing sky atmosphere
 
@@ -156,7 +166,7 @@ When the atmosphere parameters change, compute passes rebuild the transmittance 
 
 The final atmosphere pass draws a fullscreen triangle into the HDR lighting target. It reconstructs a view direction from the inverse view-projection matrix and evaluates the atmosphere from the sky-view data. It uses an equal-depth test, so the background is written behind the geometry already placed in the G-buffer without overwriting the scene depth.
 
-![Placeholder atmosphere result](/images/test.png)
+![Sky atmosphere capture](/images/draw-sky.png)
 
 ## 6 Global Illumination
 
@@ -172,6 +182,14 @@ The remaining compute passes relocate probes away from invalid geometry, then bl
 
 During the lighting stage, a fullscreen diffuse-GI pass reconstructs the world position, normal, albedo, metallic value, and ambient-occlusion value from the G-buffer. It interpolates the cascaded probe data with normal and view bias, visibility weighting, and cascade blending, then adds the resulting indirect diffuse term to the HDR lighting target. The `giIndirectOnly` setting can restrict the pass to indirect lighting for inspection.
 
+![Diffuse GI result](/images/gi-result-1.png)
+
+The probe data is stored in octahedral atlases. These captures show the probe representation and the indirect result at different points in the GI pipeline:
+
+| Probe atlas | Probe visualization | Indirect result |
+| --- | --- | --- |
+| ![Octahedral probe atlas](/images/octahedral-probes-1.png) | ![Octahedral probe visualization](/images/octahedral-probes-2.png) | ![Second diffuse GI result](/images/gi-result-2.png) |
+
 ### Glossy GI
 
 Glossy GI is currently in development.
@@ -186,6 +204,12 @@ The implementation builds a six-level downsample pyramid. Each level is an `RGBA
 
 The pyramid is then reconstructed from coarse to fine with five upsample passes. Each pass applies a small nine-tap filter and alpha blending; the alpha channel carries the configurable scatter amount. The finest bloom level is sampled by the tone-mapping shader, which mixes it with the scene according to the clamped bloom intensity before applying the Uncharted 2 curve. Bloom therefore remains in HDR space and is combined before tone mapping, rather than being added as a display-space overlay. The approach is adapted from [bgfx's bloom example](https://github.com/bkaradzic/bgfx/tree/master/examples/38-bloom) and the [Call of Duty: Advanced Warfare post-processing presentation](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/).
 
+![Bloom pyramid, coarse level](/images/blur-0.png)
+
+| Intermediate bloom level | Reconstructed bloom |
+| --- | --- |
+| ![Intermediate bloom blur](/images/blur-3.png) | ![Bloom recombined with the scene](/images/blur-back-bloom-1.png) |
+
 ### 7.2 Tone mapping
 
 The scene has been accumulated in an HDR `RGBA16F` target, so it cannot be copied directly to a normal display. Tone mapping compresses the wide range of scene luminance into the displayable range while trying to preserve useful contrast in shadows, mid-tones, and highlights.
@@ -194,7 +218,7 @@ Frostfall currently uses John Hable's [Uncharted 2 filmic tone-mapping operator]
 
 After tone mapping, Frostfall optionally adds a small display-space dither to reduce visible banding in low-precision output. The result is clamped and passed through the project's accurate transfer functions before the sRGB swap-chain encoding.
 
-![Placeholder tone-mapped result](/images/test.png)
+![Tone-mapped final frame](/images/tonemapping.png)
 
 ### 7.3 Presenting the frame
 

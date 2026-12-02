@@ -48,6 +48,10 @@ time { display: block; font-size: 0.85rem; margin-top: 0.75rem; }
 .prose img, .prose video { display: block; height: auto; max-width: 100%; }
 .prose figure { margin: 2rem 0; }
 .prose figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.75rem; }
+.prose table { border-collapse: collapse; margin: 2rem 0; width: 100%; }
+.prose th, .prose td { border-top: 1px solid var(--border); padding: 0.75rem; text-align: left; vertical-align: top; }
+.prose th { color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.prose td img { margin: 0; width: 100%; }
 blockquote { border-left: 2px solid var(--border); color: var(--muted); margin: 2rem 0; padding-left: 1.25rem; }
 
 .post-list { list-style: none; margin: 3rem 0 0; padding: 0; }
