@@ -11,9 +11,12 @@ description: 'A frame-by-frame look at Frostfall engine rendering, from scene pr
 
 The editor constructs and previews the scene, then supplies the entities, lights, meshes, and configuration values used by the renderer. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example application also exposes runtime graphics settings through [Dear ImGui](https://github.com/ocornut/imgui).
 
-| Scene overview | Vertex budget | Light view | Light budget |
-| --- | --- | --- | --- |
-| ![Frostfall editor scene overview](/images/editor.png) | ![Frostfall vertex-budget editor view](/images/editor-vertex-budget.png) | ![Frostfall editor light view](/images/editor-light.png) | ![Frostfall light-budget editor view](/images/editor-light-budget.png) |
+<div class="editor-grid">
+  <img src="/images/editor.png" alt="Frostfall editor scene overview">
+  <img src="/images/editor-vertex-budget.png" alt="Frostfall editor vertex budget view">
+  <img src="/images/editor-light.png" alt="Frostfall editor light view">
+  <img src="/images/editor-light-budget.png" alt="Frostfall editor light budget view">
+</div>
 
 # 2. Preparation
 

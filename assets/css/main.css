@@ -46,6 +46,8 @@ time { display: block; font-size: 0.85rem; margin-top: 0.75rem; }
 .prose { color: #d5d6cf; }
 .prose p { margin: 0 0 1.5rem; }
 .prose img, .prose video { display: block; height: auto; max-width: 100%; }
+.prose .editor-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 2rem 0; }
+.prose .editor-grid img { width: 100%; }
 .prose figure { margin: 2rem 0; }
 .prose figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.75rem; }
 .prose table { border-collapse: collapse; margin: 2rem 0; width: 100%; }
