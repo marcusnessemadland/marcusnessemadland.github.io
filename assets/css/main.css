@@ -50,6 +50,11 @@ time { display: block; font-size: 0.85rem; margin-top: 0.75rem; }
 .prose .editor-grid img { width: 100%; }
 .prose figure { margin: 2rem 0; }
 .prose figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.75rem; }
+.prose .bloom-label { margin: 1.5rem 0 0.75rem; }
+.bloom-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; list-style: none; margin: 0; padding: 0; }
+.bloom-stages a { display: block; font-size: 0.875rem; }
+.prose .bloom-stages img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; margin-bottom: 0.5rem; }
+.bloom-stages span { color: var(--muted); }
 .prose table { border-collapse: collapse; margin: 2rem 0; width: 100%; }
 .prose th, .prose td { border-top: 1px solid var(--border); padding: 0.75rem; text-align: left; vertical-align: top; }
 .prose th { color: var(--muted); font-size: 0.8rem; font-weight: 400; }
@@ -69,5 +74,6 @@ blockquote { border-left: 2px solid var(--border); color: var(--muted); margin: 
   .intro { padding-top: 2rem; }
   .post-list li { display: block; }
   .post-list a { display: block; margin-top: 0.25rem; }
+  .bloom-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
