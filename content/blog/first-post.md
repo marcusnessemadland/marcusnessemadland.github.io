@@ -2,7 +2,7 @@
 title: 'Graphics: Behind the frames of Frostfall'
 date: 2026-11-30
 draft: false
-description: 'A frame-by-frame look at Frostfall engine rendering, from scene preparation and culling to lighting and tone mapping.'
+description: ''
 ---
 
 > [Frostfall](https://github.com/marcusnessemadland/frostfall) is a custom engine written by me and released as open source. The code discussed in this post lives in the engine's [Graphics Plugin](https://github.com/marcusnessemadland/frostfall/tree/main/plugins/graphics).
@@ -11,7 +11,7 @@ description: 'A frame-by-frame look at Frostfall engine rendering, from scene pr
 
 # 1. Scene setup
 
-The editor serves as an asset authoring and debug tool only, it is an optional part of the engine. It allows for editing assets visually instead of in text and invokes plugins cli tools for compiling. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example game also exposes runtime settings through [imgui](https://github.com/ocornut/imgui). More about the editor will come in a seperate blog about the game engine architecture.
+The editor serves as an asset authoring and debug tool only, it is an optional part of the engine. It allows for editing assets visually instead of in text and invokes plugins cli tools for compiling. Those authored values determine which objects are static, which meshes can cast shadows, and which lighting and visibility optimizations can be used. The example game also exposes runtime settings through [imgui](https://github.com/ocornut/imgui). More about the editor and engine architecture can be found [here](/blog/engine-architecture/).
 
 <div class="editor-grid">
   <img src="/images/editor.png" alt="">
