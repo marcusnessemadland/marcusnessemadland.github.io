@@ -7,7 +7,7 @@ description: ''
 
 > [Frostfall](https://github.com/marcusnessemadland/frostfall) is a custom engine written by me and released as open source. The code discussed in this post lives in the engine's [Graphics Plugin](https://github.com/marcusnessemadland/frostfall/tree/main/plugins/graphics).
 
-![Showcase](/images/tonemapping.jpg) TODO: Replace with GIF
+![Showcase](/images/tonemapping.jpg)
 
 # 1. Scene setup
 

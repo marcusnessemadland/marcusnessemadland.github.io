@@ -53,3 +53,14 @@ I mentioned separating engine systems from both each other and the engine framew
 
 Plugins themselves expose public components and APIs, as well as assets and their compilers. I've found that there is no need to share assets between systems. Each engine system needs some asset data, and its assets should contain only what that system needs. The Graphics plugin might have Mesh, Material, and Texture assets; the Animation plugin might have Skeleton, Animation, and Graph assets; and so on. The graphics plugin would not build collision data from a mesh; that's the physics plugin's responsibility. The editor or custom tools can invoke these compilers where needed.
 
+# 3. Editor
+
+## 3.1 Authoring
+
+## 3.2 Optimization and designer tools
+
+## 3.2 Debugging
+
+...
+
+[THIS BLOGPOST IS CURRENTLY BEING WRITTEN]
